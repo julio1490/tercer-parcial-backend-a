@@ -1,7 +1,13 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EstadoReserva } from '../common/enums/estado-reserva.enum';
+import { Rol } from '../common/enums/rol.enum';
 import { EventosService } from '../eventos/eventos.service';
 import { UsuariosService } from '../usuarios/usuarios.service';
 import { CreateReservaDto } from './dto/create-reserva.dto';
@@ -56,5 +62,34 @@ export class ReservasService {
       relations: { usuario: true, evento: true },
       order: { id: 'DESC' },
     });
+  }
+
+  async cancelar(id: number, usuarioId: number, rol: Rol): Promise<Reserva> {
+    const reserva = await this.reservaRepository.findOne({
+      where: { id },
+      relations: { usuario: true, evento: true },
+    });
+
+    if (!reserva) {
+      throw new NotFoundException(`Reserva con ID ${id} no encontrada`);
+    }
+
+    if (reserva.usuario.id !== usuarioId && rol !== Rol.ADMIN) {
+      throw new ForbiddenException(
+        'No tienes permiso para cancelar esta reserva',
+      );
+    }
+
+    if (reserva.estado === EstadoReserva.CANCELADA) {
+      throw new BadRequestException('La reserva ya fue cancelada');
+    }
+
+    reserva.estado = EstadoReserva.CANCELADA;
+    await this.eventosService.restaurarCupos(
+      reserva.evento,
+      reserva.cantidadPersonas,
+    );
+
+    return this.reservaRepository.save(reserva);
   }
 }
